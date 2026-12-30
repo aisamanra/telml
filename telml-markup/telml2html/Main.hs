@@ -3,10 +3,12 @@ module Main where
 import Control.Monad ((>=>))
 import qualified Data.TeLML as TeLML
 import qualified Data.TeLML.Markup as TeLML
+import qualified Data.Text.Lazy as Text
+import qualified Data.Text.Lazy.IO as Text
+import qualified Lucid
 import qualified System.Console.GetOpt as Opt
 import qualified System.Environment as Env
 import qualified System.Exit as Sys
-import qualified Text.Blaze.Renderer.String as B
 
 data Options = Options
   { optInput :: Maybe FilePath,
@@ -34,8 +36,8 @@ options =
       "Read input from this file"
   ]
 
-doRender :: String -> Either String String
-doRender = TeLML.parse >=> TeLML.render >=> return . B.renderMarkup
+doRender :: String -> Either String Text.Text
+doRender = TeLML.parse >=> TeLML.render >=> return . Lucid.renderText
 
 runPipeline :: Maybe FilePath -> Maybe FilePath -> IO ()
 runPipeline inF outF = do
@@ -45,8 +47,8 @@ runPipeline inF outF = do
   case doRender cs of
     Left err -> Sys.die err
     Right rs -> case outF of
-      Nothing -> putStrLn rs
-      Just f -> writeFile f rs
+      Nothing -> Text.putStrLn rs
+      Just f -> Text.writeFile f rs
 
 main :: IO ()
 main = do

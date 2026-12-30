@@ -5,14 +5,15 @@ module Telml.MarkupSpec (main, spec) where
 import Control.Monad ((>=>))
 import Data.TeLML
 import Data.TeLML.Markup
+import Data.Text.Lazy as Text
+import Lucid
 import Test.Hspec
-import Text.Blaze.Renderer.String (renderMarkup)
 
 main :: IO ()
 main = hspec spec
 
-doRender :: String -> Either String String
-doRender = parse >=> render >=> return . renderMarkup
+doRender :: String -> Either String Text.Text
+doRender = parse >=> render >=> return . renderText
 
 spec :: Spec
 spec = do

@@ -3,6 +3,7 @@
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE ScopedTypeVariables #-}
 {-# LANGUAGE TypeFamilies #-}
+{-# LANGUAGE TypeOperators #-}
 
 module Data.TeLML.Markup
   ( renderWith,
@@ -21,18 +22,16 @@ where
 import Control.Monad (void)
 import Data.TeLML
 import qualified Data.Text as T
-import Text.Blaze.Html
-import Text.Blaze.Html5 hiding (head, html, map)
-import Text.Blaze.Html5.Attributes hiding (name, span)
+import Lucid
 import Prelude hiding (div, span)
 
 -- | Render a TeLML document with an extra set of possible tags.
-renderWith :: [TagDescription] -> Document -> Either String Html
+renderWith :: [TagDescription] -> Document -> Either String (Html ())
 renderWith rs =
   fmap (void . sequence) . mapM (renderPara (basicTags ++ rs)) . gatherPara
 
 -- | Render a TeLML document with the default set of tags.
-render :: Document -> Either String Html
+render :: Document -> Either String (Html ())
 render = renderWith []
 
 -- This is a gross function, but I'm not sure how to decompose it any
@@ -65,10 +64,10 @@ class TagArguments t where
   taExec ::
     t ->
     [Document] ->
-    (Fragment -> Either String Html) ->
-    Maybe (Either String Html)
+    (Fragment -> Either String (Html ())) ->
+    Maybe (Either String (Html ()))
 
-instance TagArguments Html where
+instance TagArguments (Html ()) where
   toType _ = []
   taExec h [] _ = Just (Right h)
   taExec _ _ _ = Nothing
@@ -93,7 +92,7 @@ instance TagArguments r => TagArguments (H -> r) where
           Right h' -> taExec (f (H h')) rs go
   taExec _ [] _ = Nothing
 
-instance (h ~ Html) => TagArguments (Hs -> h) where
+instance (h ~ (Html ())) => TagArguments (Hs -> h) where
   toType _ = ["..."]
   taExec f docs go =
     let h = mapM (fmap sequence_ . mapM go) docs
@@ -111,11 +110,11 @@ data TagDescription
 newtype Str = Str {fromStr :: T.Text}
 
 -- | The 'H' newtype will match a single, pre-rendered argument
-newtype H = H {fromHtml :: Html}
+newtype H = H {fromHtml :: Html ()}
 
 -- | The 'Hs' newtype will match a concatenated set of pre-rendered
 -- arguments
-newtype Hs = Hs {fromHtmlList :: [Html]}
+newtype Hs = Hs {fromHtmlList :: [Html ()]}
 
 mkTag :: TagArguments t => T.Text -> t -> TagDescription
 mkTag = TagDescription
@@ -123,45 +122,45 @@ mkTag = TagDescription
 -- The built-in set of tags (subject to change)
 basicTags :: [TagDescription]
 basicTags =
-  [ simpleTag "em" em,
-    simpleTag "strong" strong,
-    simpleTag "li" li,
-    simpleTag "h1" h1,
-    simpleTag "h2" h2,
-    simpleTag "p" (\rs -> span ! class_ "para" $ rs),
-    simpleTag "blockquote" blockquote,
-    simpleTag "tt" code,
-    simpleTag "code" (pre . code),
-    simpleTag "ttcom" (\rs -> span ! class_ "comment" $ rs),
-    simpleTag "ttkw" (\rs -> span ! class_ "keyword" $ rs),
-    simpleTag "ttcn" (\rs -> span ! class_ "constr" $ rs),
-    simpleTag "ttstr" (\rs -> span ! class_ "string" $ rs),
-    listTag "ul" ul,
-    listTag "ol" ol,
-    mkTag "list" (\(Hs hs) -> ul $ mapM_ li hs),
-    listTag "center" (\rs -> div ! class_ "center" $ rs),
-    TagDescription "br" br,
-    TagDescription "comment" ("" :: Html),
-    TagDescription "link" (\(Str l) (H h) -> a ! href (toValue l) $ h),
+  [ simpleTag "em" em_,
+    simpleTag "strong" strong_,
+    simpleTag "li" li_,
+    simpleTag "h1" h1_,
+    simpleTag "h2" h2_,
+    simpleTag "p" (\rs -> span_ [class_ "para"] rs),
+    simpleTag "blockquote" blockquote_,
+    simpleTag "tt" code_,
+    simpleTag "code" (pre_ . code_),
+    simpleTag "ttcom" (\rs -> span_ [class_ "comment"] $ rs),
+    simpleTag "ttkw" (\rs -> span_ [class_ "keyword"] rs),
+    simpleTag "ttcn" (\rs -> span_ [class_ "constr"] rs),
+    simpleTag "ttstr" (\rs -> span_ [class_ "string"] rs),
+    listTag "ul" ul_,
+    listTag "ol" ol_,
+    mkTag "list" (\(Hs hs) -> ul_ $ mapM_ li_ hs),
+    listTag "center" (\rs -> div_ [class_ "center"] rs),
+    TagDescription "br" (br_ [] :: Html ()),
+    TagDescription "comment" ("" :: Html ()),
+    TagDescription "link" (\(Str l) (H h) -> a_ [href_ l] h :: Html ()),
     TagDescription "img" $ \(Str l) altText -> case altText of
-      Just r -> img ! src (toValue l) ! alt (toValue (fromStr r))
-      Nothing -> img ! src (toValue l)
+      Just r -> img_ [src_ l, alt_ (fromStr r)]
+      Nothing -> img_ [src_ l] :: Html ()
   ]
 
-simpleTag :: T.Text -> (Markup -> Html) -> TagDescription
+simpleTag :: T.Text -> (Html () -> Html ()) -> TagDescription
 simpleTag name tag = mkTag name (tag . fromHtml)
 
-listTag :: T.Text -> (Markup -> Html) -> TagDescription
+listTag :: T.Text -> (Html () -> Html ()) -> TagDescription
 listTag name tag = mkTag name (tag . mconcat . fromHtmlList)
 
 argsFor :: TagArguments t => t -> T.Text
 argsFor func = T.cons '{' (T.snoc (T.intercalate "|" (toType func)) '}')
 
 -- render a single paragraph
-renderPara :: [TagDescription] -> Document -> Either String Html
-renderPara taglist ds = fmap (p . sequence_) (mapM go ds)
+renderPara :: [TagDescription] -> Document -> Either String (Html ())
+renderPara taglist ds = fmap (p_ . sequence_) (mapM go ds)
   where
-    go (TextFrag ts) = Right (toMarkup ts)
+    go (TextFrag ts) = Right (toHtml ts)
     go (TagFrag (Tag tx rs)) = exec tx rs taglist
     exec name args (TagDescription tag func : _)
       | name == tag = case taExec func args go of
